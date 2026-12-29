@@ -1,0 +1,47 @@
+{
+  "recipeVersion": 1,
+  "id": "wang-xizhi-sangluan-tie-local",
+  "acquisitionMode": "local-file-match",
+  "manifest": {
+    "formatVersion": 1,
+    "id": "wang-xizhi-sangluan-tie-local",
+    "indexLevel": "page",
+    "work": {
+      "title": "王羲之 · 丧乱帖（本地高扫配对配方）",
+      "originalTitle": "王羲之喪亂帖（唐摹本）",
+      "author": "王羲之",
+      "dynasty": "东晋",
+      "script": "行草",
+      "medium": "纸本墨迹（唐双钩廓填摹本）",
+      "collection": "日本宫内厅三之丸尚藏馆",
+      "language": "zh-Hant",
+      "description": "示范 local-file-match 配方：目录仅下发尺寸指纹与切片几何，不含任何上游下载链接，供用户配对本人合法持有的高清扫描件本地组装。"
+    },
+    "attribution": {
+      "license": "PD-Art",
+      "licenseUrl": "https://creativecommons.org/publicdomain/mark/1.0/",
+      "credit": "Metadata & geometry fingerprint only (local-file-match); user supplies legally obtained local scan.",
+      "modifications": "No upstream image URLs distributed."
+    },
+    "readingDirection": "vertical-rtl",
+    "inkProfile": {
+      "polarity": "dark-on-light",
+      "suppressRedSeals": true,
+      "cleanThreshold": 40
+    },
+    "cover": "cover.jpg"
+  },
+  "upstreamAssets": [
+    {
+      "assetId": "scroll-main",
+      "refWidth": 3200,
+      "refHeight": 1800,
+      "sources": [],
+      "targetHeight": 1620,
+      "pageSegments": [
+        { "id": "p001", "x": 1440, "y": 0, "w": 1440, "h": 1620 },
+        { "id": "p002", "x": 0, "y": 0, "w": 1440, "h": 1620 }
+      ]
+    }
+  ]
+}

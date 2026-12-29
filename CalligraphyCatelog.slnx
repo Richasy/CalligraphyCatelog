@@ -1,0 +1,10 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/CalligraphyCatelog.Contracts/CalligraphyCatelog.Contracts.csproj" />
+    <Project Path="src/CalligraphyCatelog.Core/CalligraphyCatelog.Core.csproj" />
+    <Project Path="src/CalligraphyCatelog.Server/CalligraphyCatelog.Server.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/CalligraphyCatelog.Tests/CalligraphyCatelog.Tests.csproj" />
+  </Folder>
+</Solution>
