@@ -33,6 +33,7 @@ public static class ServiceCollectionExtensions
         });
 
         services.AddSingleton<ICalligraphyHarvester, SeedRecipeHarvester>();
+        services.AddSingleton<ICalligraphyHarvester, ClevelandMuseumHarvester>();
         services.AddSingleton<ICalligraphyHarvester, IiifMuseumHarvester>();
         services.AddSingleton<ICalligraphyHarvester, WikimediaCommonsHarvester>();
         services.AddSingleton<CatalogHarvestCoordinator>();

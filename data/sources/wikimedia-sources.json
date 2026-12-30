@@ -91,5 +91,31 @@
       "cleanThreshold": 38,
       "creditOverride": "National Palace Museum Open Data (CC0) via Wikimedia Commons (File:宋米芾蜀素帖 卷.png)"
     }
+  ],
+  "categories": [
+    { "category": "Category:Calligraphy by Wang Xizhi", "author": "王羲之", "dynasty": "东晋", "defaultScript": "行书", "limit": 30 },
+    { "category": "Category:Yan Zhenqing", "author": "颜真卿", "dynasty": "唐", "defaultScript": "楷书", "limit": 25 },
+    { "category": "Category:Ouyang Xun", "author": "欧阳询", "dynasty": "唐", "defaultScript": "楷书", "limit": 20 },
+    { "category": "Category:Chu Suiliang", "author": "褚遂良", "dynasty": "唐", "defaultScript": "楷书", "limit": 20 },
+    { "category": "Category:Liu Gongquan", "author": "柳公权", "dynasty": "唐", "defaultScript": "楷书", "limit": 15 },
+    { "category": "Category:Huaisu", "author": "怀素", "dynasty": "唐", "defaultScript": "草书", "limit": 20 },
+    { "category": "Category:Sun Guoting", "author": "孙过庭", "dynasty": "唐", "defaultScript": "草书", "limit": 15 },
+    { "category": "Category:Zhang Xu", "author": "张旭", "dynasty": "唐", "defaultScript": "草书", "limit": 15 },
+    { "category": "Category:Calligraphy by Su Shi", "author": "苏轼", "dynasty": "北宋", "defaultScript": "行书", "limit": 25 },
+    { "category": "Category:Calligraphy by Mi Fu", "author": "米芾", "dynasty": "北宋", "defaultScript": "行书", "limit": 30 },
+    { "category": "Category:Calligraphy by Huang Tingjian", "author": "黄庭坚", "dynasty": "北宋", "defaultScript": "行草", "limit": 25 },
+    { "category": "Category:Calligraphy by Cai Xiang", "author": "蔡襄", "dynasty": "北宋", "defaultScript": "行楷", "limit": 15 },
+    { "category": "Category:宋人尺牘", "author": "宋代诸家", "dynasty": "宋", "defaultScript": "行书", "collection": "台北故宫博物院（宋人尺牍公版）", "limit": 20 },
+    { "category": "Category:Calligraphy by Zhao Mengfu", "author": "赵孟頫", "dynasty": "元", "defaultScript": "行楷", "limit": 30 },
+    { "category": "Category:元明書翰", "author": "元明诸家", "dynasty": "元明", "defaultScript": "行书", "collection": "台北故宫博物院（元明书翰公版）", "limit": 20 },
+    { "category": "Category:Calligraphy by Wen Zhengming", "author": "文徵明", "dynasty": "明", "defaultScript": "行草", "limit": 30 },
+    { "category": "Category:Calligraphy by Dong Qichang", "author": "董其昌", "dynasty": "明", "defaultScript": "行书", "limit": 30 },
+    { "category": "Category:Calligraphy by Zhu Yunming", "author": "祝允明", "dynasty": "明", "defaultScript": "草书", "limit": 25 },
+    { "category": "Category:Calligraphy by Tang Yin", "author": "唐寅", "dynasty": "明", "defaultScript": "行书", "limit": 15 },
+    { "category": "Category:Calligraphy by Wang Duo", "author": "王铎", "dynasty": "明清", "defaultScript": "行草", "limit": 30 },
+    { "category": "Category:Calligraphy by Bada Shanren", "author": "八大山人", "dynasty": "清", "defaultScript": "行草", "limit": 20 },
+    { "category": "Category:Zheng Xie", "author": "郑燮", "dynasty": "清", "defaultScript": "行楷", "limit": 15 },
+    { "category": "Category:Calligraphy by Wu Changshuo", "author": "吴昌硕", "dynasty": "清", "defaultScript": "篆书", "limit": 25 },
+    { "category": "Category:清人尺牘", "author": "清代诸家", "dynasty": "清", "defaultScript": "行书", "collection": "台北故宫博物院（清人尺牍公版）", "limit": 20 }
   ]
 }

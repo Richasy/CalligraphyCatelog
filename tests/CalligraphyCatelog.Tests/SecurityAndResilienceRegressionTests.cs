@@ -835,6 +835,14 @@ public sealed class SecurityAndResilienceRegressionTests
                     ["CalligraphyCatalog:VerifyUpstreamOnHarvest"] = "false",
                 });
             });
+
+            builder.ConfigureServices(services =>
+            {
+                services.RemoveAll<ICalligraphyHarvester>();
+                services.AddSingleton<ICalligraphyHarvester, SeedRecipeHarvester>();
+                services.AddSingleton<ICalligraphyHarvester, IiifMuseumHarvester>();
+                services.AddSingleton<ICalligraphyHarvester, WikimediaCommonsHarvester>();
+            });
         });
 
         using var failClient = failFactory.CreateClient();

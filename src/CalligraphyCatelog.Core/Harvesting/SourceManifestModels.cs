@@ -123,6 +123,23 @@ public sealed class IiifSourceEntry
     public string? CoverUrl { get; init; }
 }
 
+public sealed class WikimediaCategoryRule
+{
+    public required string Category { get; init; }
+
+    public string? Author { get; init; }
+
+    public string? Dynasty { get; init; }
+
+    public string? DefaultScript { get; init; }
+
+    public string? Collection { get; init; }
+
+    public int Limit { get; init; } = 25;
+
+    public bool IsRubbing { get; init; }
+}
+
 internal sealed class WikimediaSourceManifestEnvelope
 {
     public int Version { get; init; } = 1;
@@ -130,6 +147,64 @@ internal sealed class WikimediaSourceManifestEnvelope
     public string? ApiEndpoint { get; init; }
 
     public System.Text.Json.JsonElement? Works { get; init; }
+
+    public System.Text.Json.JsonElement? Categories { get; init; }
+}
+
+internal sealed class ClevelandArtworksResponse
+{
+    public IReadOnlyList<ClevelandArtworkRecord>? Data { get; init; }
+}
+
+internal sealed class ClevelandArtworkRecord
+{
+    public int Id { get; init; }
+
+    public string? Title { get; init; }
+
+    [JsonPropertyName("creation_date")]
+    public string? CreationDate { get; init; }
+
+    public string? Technique { get; init; }
+
+    public string? Description { get; init; }
+
+    [JsonPropertyName("wall_description")]
+    public string? WallDescription { get; init; }
+
+    public string? Url { get; init; }
+
+    public string? ShareLicenseStatus { get; init; }
+
+    [JsonPropertyName("share_license_status")]
+    public string? ShareLicenseStatusSnake { get; init; }
+
+    public IReadOnlyList<ClevelandCreatorRecord>? Creators { get; init; }
+
+    public ClevelandImagesRecord? Images { get; init; }
+}
+
+internal sealed class ClevelandCreatorRecord
+{
+    public string? Description { get; init; }
+}
+
+internal sealed class ClevelandImagesRecord
+{
+    public ClevelandImageVariant? Web { get; init; }
+
+    public ClevelandImageVariant? Print { get; init; }
+}
+
+internal sealed class ClevelandImageVariant
+{
+    public string? Url { get; init; }
+
+    public string? Width { get; init; }
+
+    public string? Height { get; init; }
+
+    public string? Filesize { get; init; }
 }
 
 internal sealed class IiifSourceManifestEnvelope
@@ -207,8 +282,10 @@ internal sealed class WikimediaExtMetadataValue
 [JsonSerializable(typeof(WikimediaSourceManifest))]
 [JsonSerializable(typeof(WikimediaSourceManifestEnvelope))]
 [JsonSerializable(typeof(WikimediaSourceEntry))]
+[JsonSerializable(typeof(WikimediaCategoryRule))]
 [JsonSerializable(typeof(IiifSourceManifest))]
 [JsonSerializable(typeof(IiifSourceManifestEnvelope))]
 [JsonSerializable(typeof(IiifSourceEntry))]
 [JsonSerializable(typeof(WikimediaQueryResponse))]
+[JsonSerializable(typeof(ClevelandArtworksResponse))]
 internal sealed partial class SourceManifestJsonContext : JsonSerializerContext;

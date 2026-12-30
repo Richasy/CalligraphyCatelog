@@ -214,6 +214,139 @@ public sealed class HarvesterAndSchedulerTests
     }
 
     [Fact]
+    public async Task WikimediaHarvester_CategoryDiscovery_FiltersPortraitsLowResNonCommercialAndDeduplicates()
+    {
+        using var temp = new TempDirectoryScope();
+        var manifestPath = Path.Combine(temp.Path, "wiki-cat.json");
+        await File.WriteAllTextAsync(manifestPath, """
+            {
+              "version": 1,
+              "apiEndpoint": "https://commons.wikimedia.org/w/api.php",
+              "works": [],
+              "categories": [
+                { "category": "Category:Yan Zhenqing", "author": "颜真卿", "dynasty": "唐", "defaultScript": "楷书", "limit": 10 }
+              ]
+            }
+            """);
+
+        const string catJson = """
+            {
+              "query": {
+                "pages": {
+                  "1": {
+                    "title": "File:Yan Zhenqing Duobao Pagoda Stele rubbing.jpg",
+                    "imageinfo": [{
+                      "url": "https://upload.wikimedia.org/wikipedia/commons/1/1/Duobao.jpg",
+                      "thumburl": "https://thumb.wikimedia.org/wikipedia/commons/thumb/1/1/Duobao.jpg/960px-Duobao.jpg",
+                      "width": 2400, "height": 1800, "size": 2500000, "mime": "image/jpeg",
+                      "extmetadata": { "LicenseShortName": { "value": "Public Domain" } }
+                    }]
+                  },
+                  "2": {
+                    "title": "File:Yan Zhenqing portrait statue.jpg",
+                    "imageinfo": [{
+                      "url": "https://upload.wikimedia.org/wikipedia/commons/2/2/Portrait.jpg",
+                      "width": 2400, "height": 1800, "size": 1000000, "mime": "image/jpeg",
+                      "extmetadata": { "LicenseShortName": { "value": "Public Domain" } }
+                    }]
+                  },
+                  "3": {
+                    "title": "File:Yan Zhenqing tiny icon.png",
+                    "imageinfo": [{
+                      "url": "https://upload.wikimedia.org/wikipedia/commons/3/3/Tiny.png",
+                      "width": 300, "height": 200, "size": 10000, "mime": "image/png",
+                      "extmetadata": { "LicenseShortName": { "value": "CC0" } }
+                    }]
+                  },
+                  "4": {
+                    "title": "File:Yan Zhenqing Calligraphy NC.jpg",
+                    "imageinfo": [{
+                      "url": "https://upload.wikimedia.org/wikipedia/commons/4/4/Nc.jpg",
+                      "width": 2400, "height": 1800, "size": 1000000, "mime": "image/jpeg",
+                      "extmetadata": { "LicenseShortName": { "value": "CC BY-NC 4.0" } }
+                    }]
+                  }
+                }
+              }
+            }
+            """;
+
+        using var handler = new StubHttpMessageHandler((_, _) => Task.FromResult(
+            new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(catJson, Encoding.UTF8, "application/json"),
+            }));
+        var factory = new StubHttpClientFactory(handler);
+        var harvester = new WikimediaCommonsHarvester(manifestPath, factory, NullLogger<WikimediaCommonsHarvester>.Instance);
+        var verifier = new HttpUpstreamImageVerifier(factory, NullLogger<HttpUpstreamImageVerifier>.Instance);
+
+        var res = await harvester.HarvestAsync(
+            new HarvesterContext { HarvestTimestamp = DateTimeOffset.UtcNow, VerifyUpstream = false, UserAgent = "Test/1.0", Verifier = verifier },
+            CancellationToken.None);
+
+        var ok = Assert.Single(res.Candidates);
+        Assert.Equal("颜真卿", ok.Recipe.Manifest.Work.Author);
+        Assert.Equal("唐", ok.Recipe.Manifest.Work.Dynasty);
+        Assert.Equal(CallipackInkPolarity.LightOnDark, ok.Recipe.Manifest.InkProfile.Polarity);
+        Assert.Equal("https://thumb.wikimedia.org/wikipedia/commons/thumb/1/1/Duobao.jpg/960px-Duobao.jpg", ok.CoverUrl);
+        RecipeValidator.ValidateRecipe(ok.Recipe);
+    }
+
+    [Fact]
+    public async Task ClevelandMuseumHarvester_HarvestsCc0WorksAndRejectsNonCc0()
+    {
+        const string cmaJson = """
+            {
+              "data": [
+                {
+                  "id": 136951,
+                  "title": "Poem by Wang Wei in Cursive Script",
+                  "creation_date": "1256",
+                  "technique": "Ink on silk",
+                  "url": "https://www.clevelandart.org/art/1961.421.2",
+                  "share_license_status": "CC0",
+                  "creators": [{ "description": "Song Lizong (Chinese, 1205–1264)" }],
+                  "images": {
+                    "web": { "url": "https://openaccess-cdn.clevelandart.org/1961.421.2/1961.421.2_web.jpg", "width": "900", "height": "743" },
+                    "print": { "url": "https://openaccess-cdn.clevelandart.org/1961.421.2/1961.421.2_print.jpg", "width": "3400", "height": "2807", "filesize": "3906217" }
+                  }
+                },
+                {
+                  "id": 999999,
+                  "title": "Copyrighted Modern Work",
+                  "share_license_status": "Copyrighted",
+                  "images": {
+                    "print": { "url": "https://openaccess-cdn.clevelandart.org/999/999.jpg", "width": "2000", "height": "2000" }
+                  }
+                }
+              ]
+            }
+            """;
+
+        using var handler = new StubHttpMessageHandler((_, _) => Task.FromResult(
+            new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(cmaJson, Encoding.UTF8, "application/json"),
+            }));
+        var factory = new StubHttpClientFactory(handler);
+        var harvester = new ClevelandMuseumHarvester(factory, NullLogger<ClevelandMuseumHarvester>.Instance);
+        var verifier = new HttpUpstreamImageVerifier(factory, NullLogger<HttpUpstreamImageVerifier>.Instance);
+
+        var res = await harvester.HarvestAsync(
+            new HarvesterContext { HarvestTimestamp = DateTimeOffset.UtcNow, VerifyUpstream = false, UserAgent = "Test/1.0", Verifier = verifier },
+            CancellationToken.None);
+
+        Assert.Equal(1, res.SkippedCount);
+        var ok = Assert.Single(res.Candidates);
+        Assert.Equal("cma-136951", ok.Recipe.Id);
+        Assert.Equal("宋理宗", ok.Recipe.Manifest.Work.Author);
+        Assert.Equal("草书", ok.Recipe.Manifest.Work.Script);
+        Assert.Equal("CC0-1.0", ok.Recipe.Manifest.Attribution!.License);
+        Assert.Equal("https://openaccess-cdn.clevelandart.org/1961.421.2/1961.421.2_web.jpg", ok.CoverUrl);
+        RecipeValidator.ValidateRecipe(ok.Recipe);
+    }
+
+    [Fact]
     public async Task DailyHarvestBackgroundService_PollsDeterministicallyOncePerDayUsingFakeTimeProvider()
     {
         using var temp = new TempDirectoryScope();
