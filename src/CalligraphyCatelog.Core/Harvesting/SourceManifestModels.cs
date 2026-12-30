@@ -174,6 +174,9 @@ internal sealed class WikimediaImageInfo
 {
     public string? Url { get; init; }
 
+    [JsonPropertyName("thumburl")]
+    public string? ThumbUrl { get; init; }
+
     [JsonPropertyName("descriptionurl")]
     public string? DescriptionUrl { get; init; }
 

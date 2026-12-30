@@ -201,7 +201,10 @@ public sealed class IiifMuseumHarvester : ICalligraphyHarvester
                 };
 
                 RecipeValidator.ValidateRecipe(recipe);
-                var validatedCoverUrl = UpstreamCompliancePolicy.ValidateCoverUrl(entry.CoverUrl, recipe.AcquisitionMode, recipe.Id);
+                var rawCoverUrl = !string.IsNullOrWhiteSpace(entry.CoverUrl)
+                    ? entry.CoverUrl
+                    : BuildIiifPreviewCoverUrl(info, infoUri!);
+                var validatedCoverUrl = UpstreamCompliancePolicy.ValidateCoverUrl(rawCoverUrl, recipe.AcquisitionMode, recipe.Id);
 
                 candidates.Add(new HarvestedWorkCandidate
                 {
@@ -233,5 +236,54 @@ public sealed class IiifMuseumHarvester : ICalligraphyHarvester
             SkippedCount = skipped,
             TransientFailedWorkIds = transientFailedIds,
         };
+    }
+
+    private static string? BuildIiifPreviewCoverUrl(IiifImageInfoDocument info, Uri infoUri)
+    {
+        var serviceBase = ResolveServiceBase(info, infoUri);
+        if (string.IsNullOrWhiteSpace(serviceBase) || info.Width <= 0 || info.Height <= 0)
+        {
+            return null;
+        }
+
+        // Crop a clean 16:10 representative region for wide handscrolls or tall hanging scrolls so card previews show crisp calligraphy strokes.
+        string region;
+        if (info.Width > info.Height * 1.8)
+        {
+            var cropW = Math.Clamp((int)Math.Round(info.Height * 1.6), 1, info.Width);
+            var cropX = Math.Max(0, (info.Width - cropW) / 2);
+            region = FormattableString.Invariant($"{cropX},0,{cropW},{info.Height}");
+        }
+        else if (info.Height > info.Width * 1.45)
+        {
+            var cropH = Math.Clamp((int)Math.Round(info.Width / 1.6), 1, info.Height);
+            var cropY = Math.Max(0, (info.Height - cropH) / 3);
+            region = FormattableString.Invariant($"0,{cropY},{info.Width},{cropH}");
+        }
+        else
+        {
+            region = "full";
+        }
+
+        return $"{serviceBase}/{region}/640,/0/default.jpg";
+    }
+
+    private static string ResolveServiceBase(IiifImageInfoDocument info, Uri infoUri)
+    {
+        var declared = !string.IsNullOrWhiteSpace(info.Id) ? info.Id.Trim() : info.LegacyId?.Trim();
+        if (!string.IsNullOrWhiteSpace(declared)
+            && UpstreamCompliancePolicy.TryParseSupportedHttpUri(declared, out var parsed))
+        {
+            return parsed!.AbsoluteUri.TrimEnd('/');
+        }
+
+        var path = infoUri.GetLeftPart(UriPartial.Path);
+        const string suffix = "/info.json";
+        if (path.EndsWith(suffix, StringComparison.OrdinalIgnoreCase))
+        {
+            path = path[..^suffix.Length];
+        }
+
+        return path.TrimEnd('/');
     }
 }

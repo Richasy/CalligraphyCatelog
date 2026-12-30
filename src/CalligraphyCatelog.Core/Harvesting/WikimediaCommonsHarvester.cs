@@ -293,12 +293,29 @@ public sealed class WikimediaCommonsHarvester : ICalligraphyHarvester
 
                     RecipeValidator.ValidateRecipe(recipe);
 
+                    string? coverUrl = null;
+                    var cleanThumbUrl = StripTrackingParameters(info.ThumbUrl);
+                    if (!string.IsNullOrWhiteSpace(cleanThumbUrl))
+                    {
+                        try
+                        {
+                            coverUrl = UpstreamCompliancePolicy.ValidateCoverUrl(
+                                cleanThumbUrl,
+                                CopybookAcquisitionMode.DirectDownload,
+                                entry.Id);
+                        }
+                        catch (InvalidDataException)
+                        {
+                            coverUrl = null;
+                        }
+                    }
+
                     candidates.Add(new HarvestedWorkCandidate
                     {
                         Recipe = recipe,
                         SourceKey = entry.FileTitle,
                         EstimatedDownloadBytes = info.Size > 0 ? info.Size : null,
-                        CoverUrl = null,
+                        CoverUrl = coverUrl,
                         VerifiedAt = context.HarvestTimestamp,
                     });
                 }
@@ -335,7 +352,7 @@ public sealed class WikimediaCommonsHarvester : ICalligraphyHarvester
     {
         var titlesParam = string.Join('|', batch.Select(b => b.FileTitle));
         var separator = apiEndpoint.Contains('?', StringComparison.Ordinal) ? "&" : "?";
-        var requestUrl = $"{apiEndpoint}{separator}action=query&format=json&prop=imageinfo&iiprop=url|size|mime|extmetadata&titles={Uri.EscapeDataString(titlesParam)}";
+        var requestUrl = $"{apiEndpoint}{separator}action=query&format=json&prop=imageinfo&iiprop=url|size|mime|extmetadata&iiurlwidth=960&titles={Uri.EscapeDataString(titlesParam)}";
         if (!Uri.TryCreate(requestUrl, UriKind.Absolute, out var requestUri))
         {
             throw new InvalidDataException($"Invalid Wikimedia API endpoint '{apiEndpoint}'.");
