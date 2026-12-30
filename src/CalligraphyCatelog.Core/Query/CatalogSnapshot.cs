@@ -164,9 +164,11 @@ public sealed class CatalogSnapshot
         ArgumentNullException.ThrowIfNull(works);
         ArgumentException.ThrowIfNullOrWhiteSpace(catalogName);
 
-        // Deterministic canonical order: L1 character works first, then newest updatedAt, then Id ASC.
+        // Deterministic canonical order: L1 character works first, direct-download before local-file-match, curated priority, then newest updatedAt.
         var ordered = works
             .OrderByDescending(w => w.Recipe.Manifest.IndexLevel == CallipackIndexLevel.Character)
+            .ThenByDescending(w => w.Recipe.AcquisitionMode == CopybookAcquisitionMode.DirectDownload)
+            .ThenByDescending(w => w.Priority)
             .ThenByDescending(w => w.UpdatedAt)
             .ThenBy(w => w.Id, StringComparer.Ordinal)
             .ToArray();

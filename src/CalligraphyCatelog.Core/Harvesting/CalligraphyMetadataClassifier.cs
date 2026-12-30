@@ -253,6 +253,14 @@ internal static class CalligraphyMetadataClassifier
         }
 
         name = name.Replace('_', ' ').Trim();
+        foreach (var suffix in new[] { " - Google Art Project", " - Google Cultural Institute", " - National Palace Museum" })
+        {
+            if (name.EndsWith(suffix, StringComparison.OrdinalIgnoreCase))
+            {
+                name = name[..^suffix.Length].Trim();
+            }
+        }
+
         if (!string.IsNullOrWhiteSpace(author)
             && !name.Contains(author, StringComparison.OrdinalIgnoreCase))
         {
