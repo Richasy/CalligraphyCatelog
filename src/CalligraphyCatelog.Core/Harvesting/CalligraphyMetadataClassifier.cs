@@ -40,6 +40,14 @@ internal static class CalligraphyMetadataClassifier
         ["Yueshan Daozong"] = "月山道宗",
     }.ToFrozenDictionary(StringComparer.OrdinalIgnoreCase);
 
+    private static readonly string[] PartialOrFragmentKeywords =
+    [
+        "detail", "局部", "特写", "特寫", "包首", "签条", "簽條", "题签", "題簽",
+        "仕女图", "仕女圖", "杜堇画", "杜堇畫", "仇英", "画古贤", "畫古賢",
+        "sec01", "sec02", "sec03", "sec04", "sec05", "sec06",
+        "hand scroll-",
+    ];
+
     private static readonly string[] NonCalligraphyKeywords =
     [
         "portrait", "statue", "tomb", "grave", "temple", "shrine", "memorial",
@@ -72,6 +80,15 @@ internal static class CalligraphyMetadataClassifier
 
     public static bool IsLikelyCalligraphyFile(string fileTitle, string? description, bool categoryIsStrictlyCalligraphy)
     {
+        // Reject partial details, scroll wrappers, misclassified paintings, and isolated scroll fragments unconditionally.
+        foreach (var fragment in PartialOrFragmentKeywords)
+        {
+            if (fileTitle.Contains(fragment, StringComparison.OrdinalIgnoreCase))
+            {
+                return false;
+            }
+        }
+
         var combined = $"{fileTitle} {description}";
 
         // Reject portraits, monuments, landscapes, and non-calligraphy photos even inside artist categories.

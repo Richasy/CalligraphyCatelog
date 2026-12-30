@@ -89,41 +89,61 @@ public sealed class ClevelandMuseumHarvester : ICalligraphyHarvester
                     continue;
                 }
 
-                var variant = artwork.Images?.Print ?? artwork.Images?.Web;
-                if (variant is null
-                    || string.IsNullOrWhiteSpace(variant.Url)
-                    || !int.TryParse(variant.Width, NumberStyles.Integer, CultureInfo.InvariantCulture, out var width)
-                    || !int.TryParse(variant.Height, NumberStyles.Integer, CultureInfo.InvariantCulture, out var height))
+                var selectedImages = SelectOrderedScrollImages(artwork);
+                if (selectedImages.Length == 0)
                 {
                     skipped++;
                     continue;
                 }
 
-                var longSide = Math.Max(width, height);
-                var shortSide = Math.Min(width, height);
-                if (longSide < MinLongSidePixels || shortSide < MinShortSidePixels)
+                var isMultiAsset = selectedImages.Length > 1;
+                var upstreamAssets = new List<CopybookUpstreamAsset>(selectedImages.Length);
+                var nextPageNumber = 1;
+                long totalEstimatedBytes = 0;
+                var hasAnyFileSize = false;
+
+                for (var i = 0; i < selectedImages.Length; i++)
                 {
-                    skipped++;
-                    continue;
+                    var item = selectedImages[i];
+                    var assetId = isMultiAsset ? $"scroll-{i + 1:D2}" : "scroll-main";
+                    UpstreamCompliancePolicy.ValidateDirectDownloadSourceUri(item.ImageUri, assetId);
+
+                    if (item.FileSize is > 0)
+                    {
+                        totalEstimatedBytes += item.FileSize.Value;
+                        hasAnyFileSize = true;
+                    }
+
+                    var (targetHeight, segments) = PageSegmentPlanner.PlanSegments(
+                        item.Width,
+                        item.Height,
+                        null,
+                        null,
+                        "vertical-rtl",
+                        startPageNumber: nextPageNumber,
+                        keepSinglePageWhenWithinBounds: isMultiAsset);
+
+                    nextPageNumber += segments.Count;
+                    upstreamAssets.Add(new CopybookUpstreamAsset
+                    {
+                        AssetId = assetId,
+                        RefWidth = item.Width,
+                        RefHeight = item.Height,
+                        Sources =
+                        [
+                            new CopybookUpstreamSource
+                            {
+                                Kind = CopybookUpstreamSourceKind.DirectImage,
+                                Url = item.ImageUri.AbsoluteUri,
+                                RequiresUserAgent = false,
+                            },
+                        ],
+                        TargetHeight = targetHeight,
+                        PageSegments = segments,
+                    });
                 }
 
-                long? fileSize = long.TryParse(variant.Filesize, NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsedSize) && parsedSize > 0
-                    ? parsedSize
-                    : null;
-                if (fileSize is > RecipeValidator.MaxUpstreamAssetBytes)
-                {
-                    skipped++;
-                    continue;
-                }
-
-                if (!UpstreamCompliancePolicy.TryParseSupportedHttpUri(variant.Url, out var imageUri))
-                {
-                    skipped++;
-                    continue;
-                }
-
-                UpstreamCompliancePolicy.ValidateDirectDownloadSourceUri(imageUri!, "scroll-main");
-
+                var totalPages = nextPageNumber - 1;
                 var title = string.IsNullOrWhiteSpace(artwork.Title) ? $"CMA Calligraphy #{artwork.Id}" : artwork.Title.Trim();
                 var creatorRaw = artwork.Creators is { Count: > 0 } ? artwork.Creators[0].Description?.Trim() : null;
                 var (author, dynasty) = InferAuthorAndDynasty(creatorRaw, artwork.CreationDate);
@@ -131,7 +151,6 @@ public sealed class ClevelandMuseumHarvester : ICalligraphyHarvester
                 var isRubbing = CalligraphyMetadataClassifier.IsRubbing(title, artwork.Technique, artwork.Description);
 
                 var id = $"cma-{artwork.Id}";
-                var (targetHeight, segments) = PageSegmentPlanner.PlanSegments(width, height, null, null, "vertical-rtl");
 
                 var sourceUrl = UpstreamCompliancePolicy.TryParseSupportedHttpUri(artwork.Url, out var pageUri)
                     ? pageUri!.AbsoluteUri
@@ -165,7 +184,9 @@ public sealed class ClevelandMuseumHarvester : ICalligraphyHarvester
                             LicenseUrl = "https://creativecommons.org/publicdomain/zero/1.0/",
                             Credit = $"The Cleveland Museum of Art Open Access (CC0-1.0, Artwork #{artwork.Id})",
                             SourceUrl = sourceUrl,
-                            Modifications = $"Auto-segmented into {segments.Count} ordered page(s) by CalligraphyCatelog; client downloads directly.",
+                            Modifications = isMultiAsset
+                                ? $"Assembled {selectedImages.Length} ordered high-resolution handscroll segments ({totalPages} pages) by CalligraphyCatelog; client downloads directly."
+                                : $"Auto-segmented into {totalPages} ordered page(s) by CalligraphyCatelog; client downloads directly.",
                         },
                         ReadingDirection = "vertical-rtl",
                         InkProfile = new CallipackInkProfile
@@ -176,35 +197,21 @@ public sealed class ClevelandMuseumHarvester : ICalligraphyHarvester
                         },
                         Cover = "cover.jpg",
                     },
-                    UpstreamAssets =
-                    [
-                        new CopybookUpstreamAsset
-                        {
-                            AssetId = "scroll-main",
-                            RefWidth = width,
-                            RefHeight = height,
-                            Sources =
-                            [
-                                new CopybookUpstreamSource
-                                {
-                                    Kind = CopybookUpstreamSourceKind.DirectImage,
-                                    Url = imageUri!.AbsoluteUri,
-                                    RequiresUserAgent = false,
-                                },
-                            ],
-                            TargetHeight = targetHeight,
-                            PageSegments = segments,
-                        },
-                    ],
+                    UpstreamAssets = upstreamAssets,
                 };
 
                 RecipeValidator.ValidateRecipe(recipe);
 
+                // For multi-segment handscrolls, pick an interior segment cover so card thumbnails show brushwork instead of blank silk borders.
+                var rawCoverUrl = isMultiAsset
+                    ? selectedImages[Math.Clamp(selectedImages.Length / 3, 0, selectedImages.Length - 1)].CoverUrl
+                        ?? artwork.Images?.Web?.Url
+                    : artwork.Images?.Web?.Url;
                 string? coverUrl = null;
-                if (!string.IsNullOrWhiteSpace(artwork.Images?.Web?.Url))
+                if (!string.IsNullOrWhiteSpace(rawCoverUrl))
                 {
                     coverUrl = UpstreamCompliancePolicy.ValidateCoverUrl(
-                        artwork.Images.Web.Url,
+                        rawCoverUrl,
                         CopybookAcquisitionMode.DirectDownload,
                         id);
                 }
@@ -213,7 +220,7 @@ public sealed class ClevelandMuseumHarvester : ICalligraphyHarvester
                 {
                     Recipe = recipe,
                     SourceKey = $"cma:{artwork.Id}",
-                    EstimatedDownloadBytes = fileSize,
+                    EstimatedDownloadBytes = hasAnyFileSize ? totalEstimatedBytes : null,
                     CoverUrl = coverUrl,
                     VerifiedAt = context.HarvestTimestamp,
                 });
@@ -232,6 +239,82 @@ public sealed class ClevelandMuseumHarvester : ICalligraphyHarvester
         };
     }
 
+    private static ResolvedClevelandImage[] SelectOrderedScrollImages(ClevelandArtworkRecord artwork)
+    {
+        var isHandscroll = !string.IsNullOrWhiteSpace(artwork.Technique)
+            && artwork.Technique.Contains("handscroll", StringComparison.OrdinalIgnoreCase);
+
+        if (isHandscroll && artwork.AlternateImages is { Count: >= 4 })
+        {
+            var altLandscape = new List<(int Index, ResolvedClevelandImage Image)>(artwork.AlternateImages.Count);
+            for (var i = 0; i < artwork.AlternateImages.Count; i++)
+            {
+                if (TryResolveVariant(artwork.AlternateImages[i], out var resolved)
+                    && resolved.Width >= 2000
+                    && resolved.Height >= 800
+                    && resolved.Width > resolved.Height)
+                {
+                    altLandscape.Add((i, resolved));
+                }
+            }
+
+            // Pick the dominant contiguous same-dimension handscroll sequence (e.g. 14x 3400x1772 or 22x 3400x2550).
+            if (altLandscape.Count >= 4)
+            {
+                var dominantGroup = altLandscape
+                    .GroupBy(static x => (x.Image.Width, x.Image.Height))
+                    .OrderByDescending(static g => g.Count())
+                    .First();
+
+                if (dominantGroup.Count() >= 4)
+                {
+                    return dominantGroup
+                        .OrderBy(static x => x.Index)
+                        .Select(static x => x.Image)
+                        .ToArray();
+                }
+            }
+        }
+
+        return TryResolveVariant(artwork.Images, out var primary) ? [primary] : [];
+    }
+
+    private static bool TryResolveVariant(ClevelandImagesRecord? record, out ResolvedClevelandImage resolved)
+    {
+        resolved = default;
+        var variant = record?.Print ?? record?.Web;
+        if (variant is null
+            || string.IsNullOrWhiteSpace(variant.Url)
+            || !int.TryParse(variant.Width, NumberStyles.Integer, CultureInfo.InvariantCulture, out var width)
+            || !int.TryParse(variant.Height, NumberStyles.Integer, CultureInfo.InvariantCulture, out var height))
+        {
+            return false;
+        }
+
+        var longSide = Math.Max(width, height);
+        var shortSide = Math.Min(width, height);
+        if (longSide < MinLongSidePixels || shortSide < MinShortSidePixels)
+        {
+            return false;
+        }
+
+        long? fileSize = long.TryParse(variant.Filesize, NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsedSize) && parsedSize > 0
+            ? parsedSize
+            : null;
+        if (fileSize is > RecipeValidator.MaxUpstreamAssetBytes)
+        {
+            return false;
+        }
+
+        if (!UpstreamCompliancePolicy.TryParseSupportedHttpUri(variant.Url, out var imageUri))
+        {
+            return false;
+        }
+
+        resolved = new ResolvedClevelandImage(imageUri!, width, height, fileSize, record?.Web?.Url);
+        return true;
+    }
+
     private static (string? Author, string? Dynasty) InferAuthorAndDynasty(string? creatorRaw, string? creationDate)
     {
         string? author = null;
@@ -245,4 +328,11 @@ public sealed class ClevelandMuseumHarvester : ICalligraphyHarvester
         var dynasty = CalligraphyMetadataClassifier.InferDynasty(creatorRaw, creationDate);
         return (author, dynasty);
     }
+
+    private readonly record struct ResolvedClevelandImage(
+        Uri ImageUri,
+        int Width,
+        int Height,
+        long? FileSize,
+        string? CoverUrl);
 }

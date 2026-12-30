@@ -13,14 +13,20 @@ public static class PageSegmentPlanner
     private const int DefaultTargetHeight = 1620;
     private const int PreferredMaxSliceWidth = 1800;
     private const int PreferredMaxSliceHeight = 2200;
+    private const int MultiAssetSinglePageMaxWidth = 3600;
+    private const int MultiAssetSinglePageMaxHeight = 3600;
 
     public static (int? TargetHeight, IReadOnlyList<CopybookPageSegment> Segments) PlanSegments(
         int refWidth,
         int refHeight,
         CopybookCropRect? cropRect,
         int? preferredTargetHeight,
-        string readingDirection)
+        string readingDirection,
+        int startPageNumber,
+        bool keepSinglePageWhenWithinBounds)
     {
+        ArgumentOutOfRangeException.ThrowIfLessThan(startPageNumber, 1);
+
         var workingWidth = cropRect?.W ?? refWidth;
         var workingHeight = cropRect?.H ?? refHeight;
         if (workingWidth <= 0 || workingHeight <= 0)
@@ -54,11 +60,14 @@ public static class PageSegmentPlanner
         var segments = new List<CopybookPageSegment>();
         var isVerticalRtl = !string.Equals(readingDirection, "horizontal-ltr", StringComparison.OrdinalIgnoreCase);
 
-        if (scaledWidth <= PreferredMaxSliceWidth && scaledHeight <= PreferredMaxSliceHeight)
+        var maxSingleWidth = keepSinglePageWhenWithinBounds ? MultiAssetSinglePageMaxWidth : PreferredMaxSliceWidth;
+        var maxSingleHeight = keepSinglePageWhenWithinBounds ? MultiAssetSinglePageMaxHeight : PreferredMaxSliceHeight;
+
+        if (scaledWidth <= maxSingleWidth && scaledHeight <= maxSingleHeight)
         {
             segments.Add(new CopybookPageSegment
             {
-                Id = "p001",
+                Id = $"p{startPageNumber:D3}",
                 X = 0,
                 Y = 0,
                 W = scaledWidth,
@@ -89,7 +98,7 @@ public static class PageSegmentPlanner
                     var x = rightEdge - w;
                     segments.Add(new CopybookPageSegment
                     {
-                        Id = $"p{i + 1:D3}",
+                        Id = $"p{startPageNumber + i:D3}",
                         X = x,
                         Y = 0,
                         W = w,
@@ -106,7 +115,7 @@ public static class PageSegmentPlanner
                     var w = widths[i];
                     segments.Add(new CopybookPageSegment
                     {
-                        Id = $"p{i + 1:D3}",
+                        Id = $"p{startPageNumber + i:D3}",
                         X = leftEdge,
                         Y = 0,
                         W = w,
@@ -127,7 +136,7 @@ public static class PageSegmentPlanner
                 var h = baseHeight + (i < remainder ? 1 : 0);
                 segments.Add(new CopybookPageSegment
                 {
-                    Id = $"p{i + 1:D3}",
+                    Id = $"p{startPageNumber + i:D3}",
                     X = 0,
                     Y = topEdge,
                     W = scaledWidth,

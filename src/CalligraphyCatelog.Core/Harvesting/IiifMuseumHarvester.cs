@@ -90,45 +90,112 @@ public sealed class IiifMuseumHarvester : ICalligraphyHarvester
                     continue;
                 }
 
-                if (!UpstreamCompliancePolicy.TryParseSupportedHttpUri(entry.InfoJsonUrl, out var infoUri))
+                var rawUrls = ResolveInfoJsonUrls(entry);
+                if (rawUrls.Length == 0)
                 {
                     skipped++;
-                    _logger.LogWarning("IIIF work '{WorkId}' declares invalid infoJsonUrl '{Url}'.", entry.Id, entry.InfoJsonUrl);
+                    _logger.LogWarning("IIIF work '{WorkId}' declares neither infoJsonUrl nor infoJsonUrls.", entry.Id);
                     continue;
                 }
 
-                UpstreamCompliancePolicy.ValidateDirectDownloadSourceUri(infoUri!, "scroll-main");
+                var infoUris = new List<Uri>(rawUrls.Length);
+                var hasInvalidUri = false;
+                for (var i = 0; i < rawUrls.Length; i++)
+                {
+                    var assetId = rawUrls.Length == 1 ? "scroll-main" : $"scroll-{i + 1:D2}";
+                    if (!UpstreamCompliancePolicy.TryParseSupportedHttpUri(rawUrls[i], out var parsedInfoUri))
+                    {
+                        hasInvalidUri = true;
+                        _logger.LogWarning("IIIF work '{WorkId}' declares invalid infoJsonUrl '{Url}'.", entry.Id, rawUrls[i]);
+                        break;
+                    }
 
-                IiifImageInfoDocument info;
-                try
-                {
-                    info = await context.Verifier
-                        .FetchIiifInfoAsync(infoUri!, context.UserAgent, cancellationToken)
-                        .ConfigureAwait(false);
+                    UpstreamCompliancePolicy.ValidateDirectDownloadSourceUri(parsedInfoUri!, assetId);
+                    infoUris.Add(parsedInfoUri!);
                 }
-                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+
+                if (hasInvalidUri)
                 {
-                    throw;
-                }
-                catch (Exception ex) when (ex is HttpRequestException or IOException or TaskCanceledException or TimeoutException or JsonException or InvalidDataException)
-                {
-                    // Inconclusive / truncated / non-JSON / 5xx upstream metadata response: preserve previously verified record.
                     skipped++;
-                    transientFailedIds.Add(entry.Id);
-                    _logger.LogWarning(
-                        ex,
-                        "Inconclusive or transient upstream response for IIIF work '{WorkId}' ({InfoUrl}); preserving previously verified SQLite record.",
-                        entry.Id,
-                        entry.InfoJsonUrl);
                     continue;
                 }
 
-                var (targetHeight, segments) = PageSegmentPlanner.PlanSegments(
-                    info.Width,
-                    info.Height,
-                    entry.CropRect,
-                    entry.TargetHeight,
-                    entry.ReadingDirection);
+                var isMultiAsset = infoUris.Count > 1;
+                var verifiedParts = new List<(Uri InfoUri, IiifImageInfoDocument Info)>(infoUris.Count);
+                var transientFailure = false;
+                foreach (var infoUri in infoUris)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    try
+                    {
+                        var info = await context.Verifier
+                            .FetchIiifInfoAsync(infoUri, context.UserAgent, cancellationToken)
+                            .ConfigureAwait(false);
+                        verifiedParts.Add((infoUri, info));
+                    }
+                    catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                    {
+                        throw;
+                    }
+                    catch (Exception ex) when (ex is HttpRequestException or IOException or TaskCanceledException or TimeoutException or JsonException or InvalidDataException)
+                    {
+                        // Never emit a partial scroll when any segment fails; preserve previously verified SQLite record.
+                        transientFailure = true;
+                        transientFailedIds.Add(entry.Id);
+                        _logger.LogWarning(
+                            ex,
+                            "Inconclusive or transient upstream response for IIIF work '{WorkId}' ({InfoUrl}); preserving previously verified SQLite record.",
+                            entry.Id,
+                            infoUri.AbsoluteUri);
+                        break;
+                    }
+                }
+
+                if (transientFailure)
+                {
+                    skipped++;
+                    continue;
+                }
+
+                var upstreamAssets = new List<CopybookUpstreamAsset>(verifiedParts.Count);
+                var nextPageNumber = 1;
+                for (var i = 0; i < verifiedParts.Count; i++)
+                {
+                    var (partUri, partInfo) = verifiedParts[i];
+                    var assetId = isMultiAsset ? $"scroll-{i + 1:D2}" : "scroll-main";
+                    var cropRect = isMultiAsset ? null : entry.CropRect;
+                    var (targetHeight, segments) = PageSegmentPlanner.PlanSegments(
+                        partInfo.Width,
+                        partInfo.Height,
+                        cropRect,
+                        entry.TargetHeight,
+                        entry.ReadingDirection,
+                        startPageNumber: nextPageNumber,
+                        keepSinglePageWhenWithinBounds: isMultiAsset);
+
+                    nextPageNumber += segments.Count;
+                    upstreamAssets.Add(new CopybookUpstreamAsset
+                    {
+                        AssetId = assetId,
+                        RefWidth = partInfo.Width,
+                        RefHeight = partInfo.Height,
+                        Sources =
+                        [
+                            new CopybookUpstreamSource
+                            {
+                                Kind = CopybookUpstreamSourceKind.IiifInfo,
+                                Url = partUri.AbsoluteUri,
+                                RequiresUserAgent = entry.RequiresUserAgent,
+                            },
+                        ],
+                        CropRect = cropRect,
+                        TargetHeight = targetHeight,
+                        PageSegments = segments,
+                    });
+                }
+
+                var totalPages = nextPageNumber - 1;
+                var firstPart = verifiedParts[0];
 
                 var licenseUrl = UpstreamCompliancePolicy.TryParseSupportedHttpUri(entry.LicenseUrl, out var parsedLicenseUri)
                     ? parsedLicenseUri!.AbsoluteUri
@@ -136,7 +203,9 @@ public sealed class IiifMuseumHarvester : ICalligraphyHarvester
 
                 var modifications = !string.IsNullOrWhiteSpace(entry.Modifications)
                     ? entry.Modifications
-                    : $"IIIF info.json dimensions verified ({info.Width}x{info.Height}) and segmented into {segments.Count} ordered page(s); client fetches regions directly.";
+                    : isMultiAsset
+                        ? $"IIIF info.json dimensions verified across all {verifiedParts.Count} ordered scroll segments ({totalPages} pages); client fetches regions directly."
+                        : $"IIIF info.json dimensions verified ({firstPart.Info.Width}x{firstPart.Info.Height}) and segmented into {totalPages} ordered page(s); client fetches regions directly.";
 
                 var recipe = new CopybookRecipeDocument
                 {
@@ -177,39 +246,19 @@ public sealed class IiifMuseumHarvester : ICalligraphyHarvester
                         },
                         Cover = "cover.jpg",
                     },
-                    UpstreamAssets =
-                    [
-                        new CopybookUpstreamAsset
-                        {
-                            AssetId = "scroll-main",
-                            RefWidth = info.Width,
-                            RefHeight = info.Height,
-                            Sources =
-                            [
-                                new CopybookUpstreamSource
-                                {
-                                    Kind = CopybookUpstreamSourceKind.IiifInfo,
-                                    Url = infoUri!.AbsoluteUri,
-                                    RequiresUserAgent = entry.RequiresUserAgent,
-                                },
-                            ],
-                            CropRect = entry.CropRect,
-                            TargetHeight = targetHeight,
-                            PageSegments = segments,
-                        },
-                    ],
+                    UpstreamAssets = upstreamAssets,
                 };
 
                 RecipeValidator.ValidateRecipe(recipe);
                 var rawCoverUrl = !string.IsNullOrWhiteSpace(entry.CoverUrl)
                     ? entry.CoverUrl
-                    : BuildIiifPreviewCoverUrl(info, infoUri!);
+                    : BuildIiifPreviewCoverUrl(firstPart.Info, firstPart.InfoUri);
                 var validatedCoverUrl = UpstreamCompliancePolicy.ValidateCoverUrl(rawCoverUrl, recipe.AcquisitionMode, recipe.Id);
 
                 candidates.Add(new HarvestedWorkCandidate
                 {
                     Recipe = recipe,
-                    SourceKey = $"{entry.Institution}:{infoUri!.AbsoluteUri}",
+                    SourceKey = $"{entry.Institution}:{firstPart.InfoUri.AbsoluteUri}",
                     EstimatedDownloadBytes = null,
                     CoverUrl = validatedCoverUrl,
                     VerifiedAt = context.HarvestTimestamp,
@@ -226,7 +275,7 @@ public sealed class IiifMuseumHarvester : ICalligraphyHarvester
                     ex,
                     "Skipping IIIF work '{WorkId}' ({InfoUrl}) due to compliance or local recipe validation error.",
                     entry.Id,
-                    entry.InfoJsonUrl);
+                    entry.InfoJsonUrl ?? (entry.InfoJsonUrls is { Count: > 0 } ? entry.InfoJsonUrls[0] : null));
             }
         }
 
@@ -236,6 +285,21 @@ public sealed class IiifMuseumHarvester : ICalligraphyHarvester
             SkippedCount = skipped,
             TransientFailedWorkIds = transientFailedIds,
         };
+    }
+
+    private static string[] ResolveInfoJsonUrls(IiifSourceEntry entry)
+    {
+        if (entry.InfoJsonUrls is { Count: > 0 })
+        {
+            return entry.InfoJsonUrls
+                .Where(static u => !string.IsNullOrWhiteSpace(u))
+                .Select(static u => u.Trim())
+                .ToArray();
+        }
+
+        return string.IsNullOrWhiteSpace(entry.InfoJsonUrl)
+            ? []
+            : [entry.InfoJsonUrl.Trim()];
     }
 
     private static string? BuildIiifPreviewCoverUrl(IiifImageInfoDocument info, Uri infoUri)

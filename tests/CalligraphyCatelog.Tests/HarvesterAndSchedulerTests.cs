@@ -347,6 +347,235 @@ public sealed class HarvesterAndSchedulerTests
     }
 
     [Fact]
+    public async Task IiifHarvester_MultiAssetHandscroll_AssemblesAllSegmentsInOrder_AndRefusesPartialOnSegmentFailure()
+    {
+        using var temp = new TempDirectoryScope();
+        var manifestPath = Path.Combine(temp.Path, "iiif-multi.json");
+        await File.WriteAllTextAsync(manifestPath, """
+            {
+              "version": 1,
+              "works": [
+                {
+                  "id": "complete-scroll",
+                  "institution": "Princeton",
+                  "infoJsonUrls": [
+                    "https://media.artmuseum.princeton.edu/iiif/3/collection/seg1/info.json",
+                    "https://media.artmuseum.princeton.edu/iiif/3/collection/seg2/info.json",
+                    "https://media.artmuseum.princeton.edu/iiif/3/collection/seg3/info.json"
+                  ],
+                  "title": "完整三段手卷",
+                  "license": "PD-Art",
+                  "credit": "Public Domain",
+                  "sourceUrl": "https://artmuseum.princeton.edu/collections/objects/36538"
+                },
+                {
+                  "id": "broken-middle-scroll",
+                  "institution": "Princeton",
+                  "infoJsonUrls": [
+                    "https://media.artmuseum.princeton.edu/iiif/3/collection/seg1/info.json",
+                    "https://media.artmuseum.princeton.edu/iiif/3/collection/failing/info.json",
+                    "https://media.artmuseum.princeton.edu/iiif/3/collection/seg3/info.json"
+                  ],
+                  "title": "缺段测试手卷",
+                  "license": "PD-Art",
+                  "credit": "Public Domain",
+                  "sourceUrl": "https://artmuseum.princeton.edu/collections/objects/99999"
+                }
+              ]
+            }
+            """);
+
+        using var handler = new StubHttpMessageHandler((req, _) =>
+        {
+            if (req.RequestUri!.AbsoluteUri.Contains("/failing/", StringComparison.Ordinal))
+            {
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.ServiceUnavailable));
+            }
+
+            var id = req.RequestUri.AbsoluteUri.Replace("/info.json", string.Empty, StringComparison.Ordinal);
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent($$"""{"id":"{{id}}","type":"ImageService3","width":8382,"height":5145}""", Encoding.UTF8, "application/json"),
+            });
+        });
+
+        var factory = new StubHttpClientFactory(handler);
+        var harvester = new IiifMuseumHarvester(manifestPath, NullLogger<IiifMuseumHarvester>.Instance);
+        var verifier = new HttpUpstreamImageVerifier(factory, NullLogger<HttpUpstreamImageVerifier>.Instance);
+
+        var res = await harvester.HarvestAsync(
+            new HarvesterContext { HarvestTimestamp = DateTimeOffset.UtcNow, VerifyUpstream = true, UserAgent = "Test/1.0", Verifier = verifier },
+            CancellationToken.None);
+
+        var complete = Assert.Single(res.Candidates);
+        Assert.Equal("complete-scroll", complete.Recipe.Id);
+        Assert.Equal(3, complete.Recipe.UpstreamAssets.Count);
+        Assert.Equal(["scroll-01", "scroll-02", "scroll-03"], complete.Recipe.UpstreamAssets.Select(static a => a.AssetId).ToArray());
+        Assert.Equal(["p001", "p002", "p003"], complete.Recipe.UpstreamAssets.SelectMany(static a => a.PageSegments).Select(static s => s.Id).ToArray());
+        RecipeValidator.ValidateRecipe(complete.Recipe);
+
+        Assert.Contains("broken-middle-scroll", res.TransientFailedWorkIds);
+        Assert.Equal(1, res.SkippedCount);
+    }
+
+    [Fact]
+    public async Task ClevelandMuseumHarvester_Handscroll_AssemblesDominantAlternateSegmentsInsteadOfThinOverview()
+    {
+        const string cmaJson = """
+            {
+              "data": [
+                {
+                  "id": 542082,
+                  "title": "Retreat on an Autumn Day, in Cursive Script",
+                  "creation_date": "1600",
+                  "technique": "Handscroll; ink on paper",
+                  "url": "https://www.clevelandart.org/art/2025.192",
+                  "share_license_status": "CC0",
+                  "images": {
+                    "web": { "url": "https://openaccess-cdn.clevelandart.org/2025.192/2025.192_web.jpg", "width": "900", "height": "53" },
+                    "print": { "url": "https://openaccess-cdn.clevelandart.org/2025.192/2025.192_print.jpg", "width": "3400", "height": "201", "filesize": "300000" }
+                  },
+                  "alternate_images": [
+                    {
+                      "web": { "url": "https://openaccess-cdn.clevelandart.org/2025.192/alt0_web.jpg", "width": "263", "height": "900" },
+                      "print": { "url": "https://openaccess-cdn.clevelandart.org/2025.192/alt0_print.jpg", "width": "993", "height": "3400", "filesize": "1700000" }
+                    },
+                    {
+                      "web": { "url": "https://openaccess-cdn.clevelandart.org/2025.192/alt1_web.jpg", "width": "900", "height": "469" },
+                      "print": { "url": "https://openaccess-cdn.clevelandart.org/2025.192/alt1_print.jpg", "width": "3400", "height": "1772", "filesize": "1700000" }
+                    },
+                    {
+                      "web": { "url": "https://openaccess-cdn.clevelandart.org/2025.192/alt2_web.jpg", "width": "900", "height": "469" },
+                      "print": { "url": "https://openaccess-cdn.clevelandart.org/2025.192/alt2_print.jpg", "width": "3400", "height": "1772", "filesize": "1700000" }
+                    },
+                    {
+                      "web": { "url": "https://openaccess-cdn.clevelandart.org/2025.192/alt3_web.jpg", "width": "900", "height": "469" },
+                      "print": { "url": "https://openaccess-cdn.clevelandart.org/2025.192/alt3_print.jpg", "width": "3400", "height": "1772", "filesize": "1700000" }
+                    },
+                    {
+                      "web": { "url": "https://openaccess-cdn.clevelandart.org/2025.192/alt4_web.jpg", "width": "900", "height": "469" },
+                      "print": { "url": "https://openaccess-cdn.clevelandart.org/2025.192/alt4_print.jpg", "width": "3400", "height": "1772", "filesize": "1700000" }
+                    }
+                  ]
+                }
+              ]
+            }
+            """;
+
+        using var handler = new StubHttpMessageHandler((_, _) => Task.FromResult(
+            new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(cmaJson, Encoding.UTF8, "application/json"),
+            }));
+        var factory = new StubHttpClientFactory(handler);
+        var harvester = new ClevelandMuseumHarvester(factory, NullLogger<ClevelandMuseumHarvester>.Instance);
+        var verifier = new HttpUpstreamImageVerifier(factory, NullLogger<HttpUpstreamImageVerifier>.Instance);
+
+        var res = await harvester.HarvestAsync(
+            new HarvesterContext { HarvestTimestamp = DateTimeOffset.UtcNow, VerifyUpstream = false, UserAgent = "Test/1.0", Verifier = verifier },
+            CancellationToken.None);
+
+        var ok = Assert.Single(res.Candidates);
+        Assert.Equal(4, ok.Recipe.UpstreamAssets.Count);
+        Assert.Equal(["scroll-01", "scroll-02", "scroll-03", "scroll-04"], ok.Recipe.UpstreamAssets.Select(static a => a.AssetId).ToArray());
+        Assert.Equal(["p001", "p002", "p003", "p004"], ok.Recipe.UpstreamAssets.SelectMany(static a => a.PageSegments).Select(static s => s.Id).ToArray());
+        Assert.Equal("https://openaccess-cdn.clevelandart.org/2025.192/alt2_web.jpg", ok.CoverUrl);
+        Assert.Equal(6_800_000L, ok.EstimatedDownloadBytes);
+        RecipeValidator.ValidateRecipe(ok.Recipe);
+    }
+
+    [Fact]
+    public async Task WikimediaHarvester_CategoryDiscovery_RejectsPartialDetailsWrappersFragmentsAndPaintings()
+    {
+        using var temp = new TempDirectoryScope();
+        var manifestPath = Path.Combine(temp.Path, "wiki-fragments.json");
+        await File.WriteAllTextAsync(manifestPath, """
+            {
+              "version": 1,
+              "apiEndpoint": "https://commons.wikimedia.org/w/api.php",
+              "works": [],
+              "categories": [
+                { "category": "Category:Calligraphy by Zhao Mengfu", "author": "赵孟頫", "dynasty": "元", "defaultScript": "行书", "limit": 10 }
+              ]
+            }
+            """);
+
+        const string catJson = """
+            {
+              "query": {
+                "pages": {
+                  "1": {
+                    "title": "File:快雪時晴帖(局部).jpg",
+                    "imageinfo": [{
+                      "url": "https://upload.wikimedia.org/wikipedia/commons/1/1/A.jpg",
+                      "width": 2400, "height": 1800, "size": 1000000, "mime": "image/jpeg",
+                      "extmetadata": { "LicenseShortName": { "value": "Public Domain" } }
+                    }]
+                  },
+                  "2": {
+                    "title": "File:Chu Shi Biao calligraphy detail Zhu Yunming.jpg",
+                    "imageinfo": [{
+                      "url": "https://upload.wikimedia.org/wikipedia/commons/2/2/B.jpg",
+                      "width": 2400, "height": 1800, "size": 1000000, "mime": "image/jpeg",
+                      "extmetadata": { "LicenseShortName": { "value": "Public Domain" } }
+                    }]
+                  },
+                  "3": {
+                    "title": "File:清 王鐸 王屋圖並詩 包首 1.jpg",
+                    "imageinfo": [{
+                      "url": "https://upload.wikimedia.org/wikipedia/commons/3/3/C.jpg",
+                      "width": 2400, "height": 1800, "size": 1000000, "mime": "image/jpeg",
+                      "extmetadata": { "LicenseShortName": { "value": "Public Domain" } }
+                    }]
+                  },
+                  "4": {
+                    "title": "File:MET 1989 363 1 sec01-02.jpg",
+                    "imageinfo": [{
+                      "url": "https://upload.wikimedia.org/wikipedia/commons/4/4/D.jpg",
+                      "width": 2400, "height": 1800, "size": 1000000, "mime": "image/jpeg",
+                      "extmetadata": { "LicenseShortName": { "value": "Public Domain" } }
+                    }]
+                  },
+                  "5": {
+                    "title": "File:仇英 修竹仕女图轴.jpg",
+                    "imageinfo": [{
+                      "url": "https://upload.wikimedia.org/wikipedia/commons/5/5/E.jpg",
+                      "width": 2400, "height": 1800, "size": 1000000, "mime": "image/jpeg",
+                      "extmetadata": { "LicenseShortName": { "value": "Public Domain" } }
+                    }]
+                  },
+                  "6": {
+                    "title": "File:元趙孟頫書洛神賦卷.jpg",
+                    "imageinfo": [{
+                      "url": "https://upload.wikimedia.org/wikipedia/commons/6/6/Complete.jpg",
+                      "width": 4000, "height": 1800, "size": 2500000, "mime": "image/jpeg",
+                      "extmetadata": { "LicenseShortName": { "value": "Public Domain" } }
+                    }]
+                  }
+                }
+              }
+            }
+            """;
+
+        using var handler = new StubHttpMessageHandler((_, _) => Task.FromResult(
+            new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(catJson, Encoding.UTF8, "application/json"),
+            }));
+        var factory = new StubHttpClientFactory(handler);
+        var harvester = new WikimediaCommonsHarvester(manifestPath, factory, NullLogger<WikimediaCommonsHarvester>.Instance);
+        var verifier = new HttpUpstreamImageVerifier(factory, NullLogger<HttpUpstreamImageVerifier>.Instance);
+
+        var res = await harvester.HarvestAsync(
+            new HarvesterContext { HarvestTimestamp = DateTimeOffset.UtcNow, VerifyUpstream = false, UserAgent = "Test/1.0", Verifier = verifier },
+            CancellationToken.None);
+
+        var ok = Assert.Single(res.Candidates);
+        Assert.Contains("元趙孟頫書洛神賦卷", ok.Recipe.Manifest.Work.Title, StringComparison.Ordinal);
+        RecipeValidator.ValidateRecipe(ok.Recipe);
+    }
+
+    [Fact]
     public async Task DailyHarvestBackgroundService_PollsDeterministicallyOncePerDayUsingFakeTimeProvider()
     {
         using var temp = new TempDirectoryScope();

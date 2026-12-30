@@ -249,7 +249,9 @@ public sealed class WikimediaCommonsHarvester : ICalligraphyHarvester
                         info.Height,
                         entry.CropRect,
                         entry.TargetHeight,
-                        entry.ReadingDirection);
+                        entry.ReadingDirection,
+                        startPageNumber: 1,
+                        keepSinglePageWhenWithinBounds: false);
 
                     var modifications = !string.IsNullOrWhiteSpace(entry.ModificationsOverride)
                         ? entry.ModificationsOverride
@@ -451,7 +453,14 @@ public sealed class WikimediaCommonsHarvester : ICalligraphyHarvester
 
                     try
                     {
-                        var (targetHeight, segments) = PageSegmentPlanner.PlanSegments(info.Width, info.Height, null, null, "vertical-rtl");
+                        var (targetHeight, segments) = PageSegmentPlanner.PlanSegments(
+                            info.Width,
+                            info.Height,
+                            null,
+                            null,
+                            "vertical-rtl",
+                            startPageNumber: 1,
+                            keepSinglePageWhenWithinBounds: false);
                         var recipe = new CopybookRecipeDocument
                         {
                             RecipeVersion = CopybookRecipeDocument.CurrentRecipeVersion,

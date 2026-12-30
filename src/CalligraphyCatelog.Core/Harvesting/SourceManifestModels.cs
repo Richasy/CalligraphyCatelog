@@ -76,7 +76,9 @@ public sealed class IiifSourceEntry
 
     public required string Institution { get; init; }
 
-    public required string InfoJsonUrl { get; init; }
+    public string? InfoJsonUrl { get; init; }
+
+    public IReadOnlyList<string>? InfoJsonUrls { get; init; }
 
     public required string Title { get; init; }
 
@@ -182,6 +184,9 @@ internal sealed class ClevelandArtworkRecord
     public IReadOnlyList<ClevelandCreatorRecord>? Creators { get; init; }
 
     public ClevelandImagesRecord? Images { get; init; }
+
+    [JsonPropertyName("alternate_images")]
+    public IReadOnlyList<ClevelandImagesRecord>? AlternateImages { get; init; }
 }
 
 internal sealed class ClevelandCreatorRecord
